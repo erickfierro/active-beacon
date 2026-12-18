@@ -59,6 +59,7 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
     private var statusItem: NSStatusItem?
     private var panel: FloatingPopoverPanel?
     private var settingsWindow: NSWindow?
+    private var lastSettingsWindowOrigin: NSPoint?
     private var globalClickMonitor: Any?
     private var anchorTopY: CGFloat = 0
     private var anchorCenterX: CGFloat = 0
@@ -155,7 +156,12 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === settingsWindow else { return }
+        guard let closedWindow = notification.object as? NSWindow,
+              closedWindow === settingsWindow else { return }
+        lastSettingsWindowOrigin = closedWindow.frame.origin
+        closedWindow.delegate = nil
+        closedWindow.contentViewController = nil
+        settingsWindow = nil
         if isPopoverOpen, NSApp.isActive {
             panel?.makeKey()
         }
@@ -220,7 +226,11 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .preference
         window.delegate = self
-        window.center()
+        if let origin = lastSettingsWindowOrigin {
+            window.setFrameOrigin(origin)
+        } else {
+            window.center()
+        }
 
         settingsWindow = window
         NSApp.activate(ignoringOtherApps: true)
@@ -452,12 +462,14 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
     }
 
     private func syncRefreshTimer() {
-        let needsIdlePopoverTimer = isPopoverOpen && (engine?.isActive == false)
-        if needsIdlePopoverTimer {
+        let needsAccessibilityPoll = isPopoverOpen
+            && (engine?.isActive == false)
+            && (engine?.accessibilityGranted == false)
+        if needsAccessibilityPoll {
             guard uiRefreshTimer == nil else { return }
-            let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in
-                    self?.engine?.refreshStatus()
+                    self?.engine?.refreshAccessibilityStatus()
                 }
             }
             RunLoop.main.add(timer, forMode: .common)

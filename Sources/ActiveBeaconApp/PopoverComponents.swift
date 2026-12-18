@@ -356,23 +356,31 @@ private struct LiveDurationPillView: View {
     let statusColor: Color
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let remaining = engine.remainingSeconds(at: context.date) {
-                pillContent(
-                    text: "Restante: \(DurationParser.formatRemaining(remaining))",
-                    systemImage: "timer",
-                    monospaced: true,
-                    countsDown: true
-                )
-            } else {
-                pillContent(
-                    text: "Sin límite",
-                    systemImage: "infinity",
-                    monospaced: false,
-                    countsDown: false
-                )
+        if engine.expiresAt != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                if let remaining = engine.remainingSeconds(at: context.date) {
+                    pillContent(
+                        text: "Restante: \(DurationParser.formatRemaining(remaining))",
+                        systemImage: "timer",
+                        monospaced: true,
+                        countsDown: true
+                    )
+                } else {
+                    indefinitePill
+                }
             }
+        } else {
+            indefinitePill
         }
+    }
+
+    private var indefinitePill: some View {
+        pillContent(
+            text: "Sin límite",
+            systemImage: "infinity",
+            monospaced: false,
+            countsDown: false
+        )
     }
 
     private func pillContent(
@@ -404,22 +412,12 @@ private struct SessionProgressBarView: View {
     let statusColor: Color
 
     var body: some View {
-        if isActive {
+        if isActive, engine.expiresAt != nil {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                let fraction = progressFraction(at: context.date)
-                Capsule()
-                    .fill(Color(nsColor: .separatorColor).opacity(0.5))
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(statusColor)
-                            .scaleEffect(x: max(0.02, fraction), y: 1, anchor: .leading)
-                            .animation(.smooth(duration: 0.35), value: fraction)
-                    }
-                    .compositingGroup()
-                    .clipShape(Capsule())
-                    .frame(height: 3)
-                    .accessibilityHidden(true)
+                activeProgressBar(fraction: timedProgressFraction(at: context.date))
             }
+        } else if isActive {
+            activeProgressBar(fraction: idleProgressFraction)
         } else {
             Capsule()
                 .fill(Color.primary.opacity(0.10))
@@ -428,12 +426,31 @@ private struct SessionProgressBarView: View {
         }
     }
 
-    private func progressFraction(at date: Date) -> Double {
+    private func activeProgressBar(fraction: Double) -> some View {
+        Capsule()
+            .fill(Color(nsColor: .separatorColor).opacity(0.5))
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(statusColor)
+                    .scaleEffect(x: max(0.02, fraction), y: 1, anchor: .leading)
+                    .animation(.smooth(duration: 0.35), value: fraction)
+            }
+            .compositingGroup()
+            .clipShape(Capsule())
+            .frame(height: 3)
+            .accessibilityHidden(true)
+    }
+
+    private func timedProgressFraction(at date: Date) -> Double {
         if let remaining = engine.remainingSeconds(at: date),
            let total = engine.totalDurationSeconds,
            total > 0 {
             return min(1.0, max(0.0, Double(remaining) / Double(total)))
         }
+        return idleProgressFraction
+    }
+
+    private var idleProgressFraction: Double {
         if let target = engine.nextTargetIdleSeconds, target > 0 {
             return min(1.0, max(0.0, engine.currentIdleSeconds / target))
         }

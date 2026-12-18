@@ -674,6 +674,42 @@ struct BeaconCoreTests {
         #expect(engine.sessionElapsedSeconds() == nil)
     }
 
+    @Test("Engine refreshAccessibilityStatus notifies only on transition")
+    @MainActor
+    func engineRefreshAccessibilityStatusNotifiesOnlyOnTransition() {
+        let idleMonitor = MockIdleMonitor()
+        let powerAssertion = MockPowerAssertion()
+        let emitter = MockActivityEmitter()
+        emitter.granted = false
+        let (store, tempDir) = makeTempConfigStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let engine = BeaconEngine(
+            idleMonitor: idleMonitor,
+            powerAssertion: powerAssertion,
+            activityEmitter: emitter,
+            configStore: store,
+            observeScreenLockNotifications: false
+        )
+
+        var stateChangedCount = 0
+        engine.onStateChanged = {
+            stateChangedCount += 1
+        }
+
+        #expect(!engine.accessibilityGranted)
+        engine.refreshAccessibilityStatus()
+        #expect(stateChangedCount == 0)
+
+        emitter.granted = true
+        engine.refreshAccessibilityStatus()
+        #expect(engine.accessibilityGranted)
+        #expect(stateChangedCount == 1)
+
+        engine.refreshAccessibilityStatus()
+        #expect(stateChangedCount == 1)
+    }
+
     @Test("ControlSocket rejects symlinks on client and server")
     func controlSocketRejectsSymlinks() throws {
         let dir = FileManager.default.temporaryDirectory

@@ -108,6 +108,9 @@ public final class BeaconEngine {
     private let lifecycle = LifecycleResources()
     private var isEmittingPulse = false
     private var isForegroundUIActive = false
+    private let hasSystemObservers: Bool
+    private var hasPowerSourceObserver = false
+    private var lastBackgroundStatusSyncAt: Date?
 
     public init(
         idleMonitor: IdleMonitoring = MacIdleMonitor(),
@@ -139,6 +142,7 @@ public final class BeaconEngine {
         self.currentIdleSeconds = idleMonitor.secondsSinceLastInput()
         self.isTeamsRunning = teamsMonitor.isTeamsRunning()
         self.batteryState = batteryMonitor.currentBatteryState()
+        self.hasSystemObservers = observeScreenLockNotifications
 
         if observeScreenLockNotifications {
             setupSystemObservers()
@@ -183,6 +187,7 @@ public final class BeaconEngine {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                self?.refreshStatus()
                 await self?.tick()
             }
         }
@@ -211,7 +216,8 @@ public final class BeaconEngine {
                 self?.handlePowerSourceChanged()
             }
         }
-        if notifyStatus != NOTIFY_STATUS_OK {
+        hasPowerSourceObserver = (notifyStatus == NOTIFY_STATUS_OK)
+        if !hasPowerSourceObserver {
             powerToken = NOTIFY_TOKEN_INVALID
         }
 
@@ -268,6 +274,14 @@ public final class BeaconEngine {
         syncIdleSeconds()
         syncTeamsStatus()
         syncBatteryStatus()
+    }
+
+    public func refreshAccessibilityStatus() {
+        let previous = accessibilityGranted
+        syncAccessibilityStatus()
+        if accessibilityGranted != previous {
+            onStateChanged?()
+        }
     }
 
     public func requestAccessibilityPermission() {
@@ -449,9 +463,25 @@ public final class BeaconEngine {
 
     public func tick() async {
         let currentDate = now()
-        refreshStatus()
-
         guard isActive else { return }
+
+        if !accessibilityGranted {
+            syncAccessibilityStatus()
+        }
+        syncIdleSeconds()
+
+        let needsPeriodicFallback = !hasSystemObservers
+            || lastBackgroundStatusSyncAt.map { currentDate.timeIntervalSince($0) >= 30 } ?? true
+
+        if config.onlyWhenTeamsRunning && (!hasSystemObservers || needsPeriodicFallback) {
+            syncTeamsStatus()
+        }
+        if config.disableOnLowBattery && (!hasPowerSourceObserver || needsPeriodicFallback) {
+            syncBatteryStatus()
+        }
+        if needsPeriodicFallback {
+            lastBackgroundStatusSyncAt = currentDate
+        }
 
         if let expiresAt, currentDate >= expiresAt {
             deactivate()
