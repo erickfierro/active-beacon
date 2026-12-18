@@ -210,6 +210,7 @@ struct DurationSectionView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
             }
+            .frame(minHeight: 22)
 
             DurationPresetGridView(
                 isActive: isActive,
@@ -220,21 +221,22 @@ struct DurationSectionView: View {
                 activatePreset(preset)
             }
 
-            if isActive {
-                HStack(spacing: 8) {
-                    SessionProgressBarView(engine: engine, statusColor: statusColor)
+            HStack(spacing: 8) {
+                SessionProgressBarView(engine: engine, isActive: isActive, statusColor: statusColor)
 
-                    QuickExtendButton(label: "+15m") {
-                        try? engine.extend(bySeconds: 15 * 60)
-                    }
-
-                    QuickExtendButton(label: "+30m") {
-                        try? engine.extend(bySeconds: 30 * 60)
-                    }
+                QuickExtendButton(label: "+15m") {
+                    guard isActive else { return }
+                    try? engine.extend(bySeconds: 15 * 60)
                 }
-                .padding(.top, 2)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .disabled(!isActive)
+
+                QuickExtendButton(label: "+30m") {
+                    guard isActive else { return }
+                    try? engine.extend(bySeconds: 30 * 60)
+                }
+                .disabled(!isActive)
             }
+            .padding(.top, 2)
         }
     }
 
@@ -264,9 +266,11 @@ private struct QuickExtendButton: View {
     let label: String
     let action: () -> Void
 
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
     var body: some View {
+        let showHover = isHovered && isEnabled
         Button(action: action) {
             Text(label)
                 .font(.caption2.weight(.semibold).monospacedDigit())
@@ -274,9 +278,10 @@ private struct QuickExtendButton: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(
-                    Color.primary.opacity(isHovered ? 0.12 : 0.07),
+                    Color.primary.opacity(showHover ? 0.12 : 0.07),
                     in: Capsule()
                 )
+                .opacity(isEnabled ? 1.0 : 0.45)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Extender duración \(label)")
@@ -395,21 +400,29 @@ private struct LiveDurationPillView: View {
 
 private struct SessionProgressBarView: View {
     let engine: BeaconEngine
+    let isActive: Bool
     let statusColor: Color
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let fraction = progressFraction(at: context.date)
+        if isActive {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let fraction = progressFraction(at: context.date)
+                Capsule()
+                    .fill(Color(nsColor: .separatorColor).opacity(0.5))
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(statusColor)
+                            .scaleEffect(x: max(0.02, fraction), y: 1, anchor: .leading)
+                            .animation(.smooth(duration: 0.35), value: fraction)
+                    }
+                    .compositingGroup()
+                    .clipShape(Capsule())
+                    .frame(height: 3)
+                    .accessibilityHidden(true)
+            }
+        } else {
             Capsule()
-                .fill(Color(nsColor: .separatorColor).opacity(0.5))
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(statusColor)
-                        .scaleEffect(x: max(0.02, fraction), y: 1, anchor: .leading)
-                        .animation(.smooth(duration: 0.35), value: fraction)
-                }
-                .compositingGroup()
-                .clipShape(Capsule())
+                .fill(Color.primary.opacity(0.10))
                 .frame(height: 3)
                 .accessibilityHidden(true)
         }
@@ -459,7 +472,7 @@ struct TelemetryStripView: View {
     let engine: BeaconEngine
 
     var body: some View {
-        let idleValue = "\(Int(engine.currentIdleSeconds))s"
+        let idleValue = engine.isActive ? "\(Int(engine.currentIdleSeconds))s" : "—"
         let pulseValue = "\(engine.pulseCount)"
 
         HStack(spacing: 0) {
