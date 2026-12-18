@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
+import IOKit.ps
 import Observation
+import notify
 
 @MainActor
 @Observable
@@ -52,6 +54,7 @@ public final class BeaconEngine {
         var tickTask: Task<Void, Never>?
         var distributedObservers: [NSObjectProtocol] = []
         var workspaceObservers: [NSObjectProtocol] = []
+        var powerSourceNotifyToken: Int32 = NOTIFY_TOKEN_INVALID
 
         func setTickTask(_ task: Task<Void, Never>?) {
             lock.lock()
@@ -67,10 +70,15 @@ public final class BeaconEngine {
             return tickTask != nil
         }
 
-        func setObservers(distributed: [NSObjectProtocol], workspace: [NSObjectProtocol]) {
+        func setObservers(
+            distributed: [NSObjectProtocol],
+            workspace: [NSObjectProtocol],
+            powerSourceNotifyToken: Int32 = NOTIFY_TOKEN_INVALID
+        ) {
             lock.lock()
             self.distributedObservers = distributed
             self.workspaceObservers = workspace
+            self.powerSourceNotifyToken = powerSourceNotifyToken
             lock.unlock()
         }
 
@@ -79,9 +87,11 @@ public final class BeaconEngine {
             let task = tickTask
             let distObs = distributedObservers
             let wsObs = workspaceObservers
+            let powerToken = powerSourceNotifyToken
             tickTask = nil
             distributedObservers = []
             workspaceObservers = []
+            powerSourceNotifyToken = NOTIFY_TOKEN_INVALID
             lock.unlock()
 
             task?.cancel()
@@ -89,6 +99,9 @@ public final class BeaconEngine {
             for obs in distObs { dCenter.removeObserver(obs) }
             let wsCenter = NSWorkspace.shared.notificationCenter
             for obs in wsObs { wsCenter.removeObserver(obs) }
+            if powerToken != NOTIFY_TOKEN_INVALID {
+                notify_cancel(powerToken)
+            }
         }
     }
 
@@ -192,10 +205,37 @@ public final class BeaconEngine {
             }
         }
 
+        var powerToken: Int32 = NOTIFY_TOKEN_INVALID
+        let notifyStatus = notify_register_dispatch(kIOPSNotifyPowerSource, &powerToken, .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.handlePowerSourceChanged()
+            }
+        }
+        if notifyStatus != NOTIFY_STATUS_OK {
+            powerToken = NOTIFY_TOKEN_INVALID
+        }
+
         lifecycle.setObservers(
             distributed: [lockObs, unlockObs],
-            workspace: [wakeObs, launchObs, terminateObs]
+            workspace: [wakeObs, launchObs, terminateObs],
+            powerSourceNotifyToken: powerToken
         )
+    }
+
+    internal func handlePowerSourceChanged() {
+        let previous = batteryState
+        syncBatteryStatus()
+        if isActive,
+           config.disableOnLowBattery,
+           let batteryState,
+           batteryState.isOnBattery,
+           batteryState.percent <= config.lowBatteryThresholdPercent {
+            deactivate()
+            return
+        }
+        if batteryState != previous {
+            onStateChanged?()
+        }
     }
 
     private func handleRunningAppsChanged() {

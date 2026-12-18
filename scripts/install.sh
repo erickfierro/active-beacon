@@ -77,6 +77,10 @@ main() {
   chmod 755 "$staged_cli"
   mv -f "$staged_cli" "$cli_dest_dir/active-beacon"
 
+  if [[ -d "$root_dir/dist" ]]; then
+    rm -rf "$root_dir/dist"
+  fi
+
   printf '\nInstalación completada:\n'
   printf '  App instalada en: %s\n' "$app_dest"
   printf '  CLI instalado en: %s/active-beacon\n' "$cli_dest_dir"

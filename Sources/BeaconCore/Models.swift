@@ -9,7 +9,7 @@ public enum PulseMode: String, Codable, Sendable, CaseIterable, Identifiable {
     public var displayName: String {
         switch self {
         case .mouse:
-            return "Ratón (±1px)"
+            return "Ratón"
         case .key:
             return "Tecla F18"
         }

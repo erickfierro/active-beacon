@@ -1,5 +1,6 @@
 import AppKit
 import BeaconCore
+import QuartzCore
 import SwiftUI
 
 private struct StatusRenderKey: Equatable {
@@ -9,15 +10,68 @@ private struct StatusRenderKey: Equatable {
     let isPaused: Bool
 }
 
+@MainActor
+private final class FloatingPopoverPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    convenience init() {
+        self.init(
+            contentRect: NSRect(x: 0, y: 0, width: 336, height: 200),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .popUpMenu
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        isMovableByWindowBackground = false
+        hidesOnDeactivate = false
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+}
+
+@MainActor
+private final class ClearHostingController<Content: View>: NSHostingController<Content> {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+    }
+}
+
 @main
 @MainActor
-final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
+    private var panel: FloatingPopoverPanel?
+    private var globalClickMonitor: Any?
+    private var anchorTopY: CGFloat = 0
+    private var anchorCenterX: CGFloat = 0
+    private var anchorScreen: NSScreen?
     private var engine: BeaconEngine?
     private var socketServer: ControlSocketServer?
     private var uiRefreshTimer: Timer?
     private var lastRenderedStatusKey: StatusRenderKey?
+    private var isPopoverOpen = false
+    private var lastOutsideCloseUptime: TimeInterval?
+    private var panelTransitionID: UInt64 = 0
+    private var isInitialLayout = false
+    private var latestContentHeight: CGFloat = 0
+    private var pendingShrinkTask: Task<Void, Never>?
 
     static func main() {
         let app = NSApplication.shared
@@ -62,7 +116,7 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSPopoverD
         }
 
         setupStatusItem()
-        setupPopover()
+        setupPanel()
         updateStatusItem()
         syncRefreshTimer()
     }
@@ -70,21 +124,17 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSPopoverD
     func applicationWillTerminate(_ notification: Notification) {
         uiRefreshTimer?.invalidate()
         uiRefreshTimer = nil
-        popover?.contentViewController = nil
+        closePanel(fromOutside: false, animated: false)
         engine?.deactivate()
         socketServer?.stop()
     }
 
-    func popoverWillShow(_ notification: Notification) {
-        engine?.setForegroundUIActive(true)
-        engine?.refreshStatus()
-        syncRefreshTimer()
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        popover?.contentViewController = nil
-        engine?.setForegroundUIActive(false)
-        syncRefreshTimer()
+    func windowDidResignKey(_ notification: Notification) {
+        if let buttonFrame = statusItem?.button?.window?.frame,
+           buttonFrame.contains(NSEvent.mouseLocation) {
+            return
+        }
+        closePanel(fromOutside: true)
     }
 
     private func setupStatusItem() {
@@ -92,30 +142,220 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSPopoverD
         if let button = item.button {
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
             button.imagePosition = .imageLeading
             button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         }
         self.statusItem = item
     }
 
-    private func setupPopover() {
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = true
-        popover.delegate = self
-        self.popover = popover
+    private func setupPanel() {
+        let panel = FloatingPopoverPanel()
+        panel.delegate = self
+        panel.onEscape = { [weak self] in
+            self?.closePanel()
+        }
+        self.panel = panel
+    }
+
+    private func openPanel(relativeTo button: NSStatusBarButton) {
+        guard let engine, let panel, let buttonWindow = button.window else { return }
+
+        panelTransitionID &+= 1
+        pendingShrinkTask?.cancel()
+        pendingShrinkTask = nil
+        panel.ignoresMouseEvents = false
+
+        engine.setForegroundUIActive(true)
+        engine.refreshStatus()
+
+        isInitialLayout = true
+        latestContentHeight = 0
+
+        let controller = ClearHostingController(
+            rootView: PopoverView(
+                engine: engine,
+                onQuit: {
+                    NSApp.terminate(nil)
+                },
+                onContentHeightChange: { [weak self] height in
+                    self?.handlePanelHeightChange(height)
+                }
+            )
+        )
+        controller.sizingOptions = []
+        controller.view.wantsLayer = true
+        controller.view.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let buttonRectInWindow = button.convert(button.bounds, to: nil)
+        let buttonRect = buttonWindow.convertToScreen(buttonRectInWindow)
+        anchorTopY = buttonRect.minY
+        anchorCenterX = buttonRect.midX
+        anchorScreen = buttonWindow.screen ?? NSScreen.main
+
+        panel.contentViewController = controller
+        panel.setFrame(
+            NSRect(x: 0, y: 0, width: ceil(PopoverView.hostingWidth), height: 700),
+            display: false
+        )
+        controller.view.layoutSubtreeIfNeeded()
+        isInitialLayout = false
+        applyPanelFrame(height: max(latestContentHeight, 120))
+
+        isPopoverOpen = true
+        syncRefreshTimer()
+
+        if let existingMonitor = globalClickMonitor {
+            NSEvent.removeMonitor(existingMonitor)
+            globalClickMonitor = nil
+        }
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if let buttonFrame = self.statusItem?.button?.window?.frame,
+                   buttonFrame.contains(NSEvent.mouseLocation) {
+                    return
+                }
+                self.closePanel(fromOutside: true)
+            }
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 1
+        }
+        panel.alphaValue = 1
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func handlePanelHeightChange(_ newHeight: CGFloat) {
+        latestContentHeight = newHeight
+        guard !isInitialLayout, isPopoverOpen, let panel else { return }
+
+        let targetHeight = ceil(newHeight)
+        let currentHeight = panel.frame.height
+        guard abs(targetHeight - currentHeight) > 0.5 else {
+            pendingShrinkTask?.cancel()
+            pendingShrinkTask = nil
+            return
+        }
+
+        if targetHeight > currentHeight {
+            pendingShrinkTask?.cancel()
+            pendingShrinkTask = nil
+            applyPanelFrame(height: targetHeight)
+            return
+        }
+
+        pendingShrinkTask?.cancel()
+        pendingShrinkTask = nil
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            applyPanelFrame(height: targetHeight)
+            return
+        }
+
+        let transitionID = panelTransitionID
+        pendingShrinkTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(380))
+            guard !Task.isCancelled,
+                  let self,
+                  self.isPopoverOpen,
+                  self.panelTransitionID == transitionID else {
+                return
+            }
+            self.applyPanelFrame(height: ceil(self.latestContentHeight))
+            self.pendingShrinkTask = nil
+        }
+    }
+
+    private func applyPanelFrame(height: CGFloat) {
+        guard let panel, height > 0 else { return }
+
+        let panelWidth = ceil(PopoverView.hostingWidth)
+        var targetHeight = ceil(height)
+        var originX = round(anchorCenterX - panelWidth / 2)
+
+        if let visibleFrame = (anchorScreen ?? NSScreen.main)?.visibleFrame {
+            let minX = visibleFrame.minX + 8 - PopoverView.shadowInsets.leading
+            let maxX = visibleFrame.maxX - panelWidth - 8 + PopoverView.shadowInsets.trailing
+            originX = min(max(originX, minX), max(minX, maxX))
+            let maxHeight = max(120, anchorTopY - visibleFrame.minY)
+            targetHeight = min(targetHeight, maxHeight)
+        }
+
+        let originY = round(anchorTopY - targetHeight)
+        let targetFrame = NSRect(
+            x: originX,
+            y: originY,
+            width: panelWidth,
+            height: targetHeight
+        )
+
+        if abs(panel.frame.origin.x - targetFrame.origin.x) > 0.5 ||
+            abs(panel.frame.origin.y - targetFrame.origin.y) > 0.5 ||
+            abs(panel.frame.width - targetFrame.width) > 0.5 ||
+            abs(panel.frame.height - targetFrame.height) > 0.5 {
+            panel.setFrame(targetFrame, display: true)
+        }
+    }
+
+    private func closePanel(fromOutside: Bool = false, animated: Bool = true) {
+        guard isPopoverOpen || (!animated && panel?.isVisible == true) else { return }
+
+        panelTransitionID &+= 1
+        pendingShrinkTask?.cancel()
+        pendingShrinkTask = nil
+        let transitionID = panelTransitionID
+
+        if let monitor = globalClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalClickMonitor = nil
+        }
+
+        isPopoverOpen = false
+        lastOutsideCloseUptime = fromOutside ? ProcessInfo.processInfo.systemUptime : nil
+        engine?.setForegroundUIActive(false)
+        syncRefreshTimer()
+
+        guard let panel else { return }
+
+        if !animated || !panel.isVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.ignoresMouseEvents = false
+            panel.orderOut(nil)
+            panel.contentViewController = nil
+            panel.alphaValue = 1
+            return
+        }
+
+        panel.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.panelTransitionID == transitionID else { return }
+                self.panel?.orderOut(nil)
+                self.panel?.contentViewController = nil
+                self.panel?.alphaValue = 1
+                self.panel?.ignoresMouseEvents = false
+            }
+        })
     }
 
     private func syncRefreshTimer() {
-        let needsIdlePopoverTimer = (popover?.isShown == true) && (engine?.isActive == false)
+        let needsIdlePopoverTimer = isPopoverOpen && (engine?.isActive == false)
         if needsIdlePopoverTimer {
             guard uiRefreshTimer == nil else { return }
-            uiRefreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     self?.engine?.refreshStatus()
                 }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            uiRefreshTimer = timer
         } else {
             uiRefreshTimer?.invalidate()
             uiRefreshTimer = nil
@@ -182,27 +422,23 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSPopoverD
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
         guard let engine else { return }
         let event = NSApp.currentEvent
-        let isRightClick = event?.type == .rightMouseUp
+        let isRightClick = event?.type == .rightMouseDown || event?.type == .rightMouseUp
         let isOptionClick = event?.modifierFlags.contains(.option) == true
 
         if isRightClick || isOptionClick {
-            popover?.performClose(sender)
+            closePanel()
             engine.toggle()
             return
         }
 
-        guard let popover else { return }
-        if popover.isShown {
-            popover.performClose(sender)
+        if isPopoverOpen {
+            closePanel(fromOutside: false)
+        } else if let closedAt = lastOutsideCloseUptime,
+                  ProcessInfo.processInfo.systemUptime - closedAt < 0.25 {
+            lastOutsideCloseUptime = nil
         } else {
-            engine.refreshStatus()
-            popover.contentViewController = NSHostingController(
-                rootView: PopoverView(engine: engine) {
-                    NSApp.terminate(nil)
-                }
-            )
-            NSApp.activate(ignoringOtherApps: true)
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            lastOutsideCloseUptime = nil
+            openPanel(relativeTo: sender)
         }
     }
 }

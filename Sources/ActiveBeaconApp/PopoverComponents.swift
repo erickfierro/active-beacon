@@ -4,6 +4,11 @@ import SwiftUI
 
 private let mutedTextColor = Color.primary.opacity(0.76)
 
+enum BeaconPalette {
+    static let activeGreen = Color(red: 0.188, green: 0.800, blue: 0.349)
+    static let pausedOrange = Color(red: 1.0, green: 0.624, blue: 0.039)
+}
+
 // MARK: - Reusable Surface & Button Styles
 
 private struct SurfaceCardModifier: ViewModifier {
@@ -23,9 +28,9 @@ private struct SurfaceCardModifier: ViewModifier {
 
 extension View {
     func surfaceCard(
-        cornerRadius: CGFloat = 10,
-        tint: Color = Color(nsColor: .controlBackgroundColor).opacity(0.75),
-        borderTint: Color = Color(nsColor: .separatorColor).opacity(0.75)
+        cornerRadius: CGFloat = 14,
+        tint: Color = Color.primary.opacity(0.06),
+        borderTint: Color = Color.primary.opacity(0.08)
     ) -> some View {
         modifier(SurfaceCardModifier(cornerRadius: cornerRadius, tint: tint, borderTint: borderTint))
     }
@@ -37,35 +42,24 @@ struct TileButtonStyle: ButtonStyle {
     let accentColor: Color
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .padding(.vertical, 7)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.72), in: shape)
             .background(backgroundFill(isPressed: configuration.isPressed), in: shape)
-            .overlay(
-                shape.strokeBorder(borderStroke, lineWidth: isSelected ? 1 : 0.75)
-            )
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .animation(.spring(response: 0.24, dampingFraction: 0.78), value: configuration.isPressed)
     }
 
     private func backgroundFill(isPressed: Bool) -> Color {
         if isSelected {
-            return accentColor.opacity(isPressed ? 0.28 : 0.22)
+            return isPressed ? accentColor.opacity(0.85) : accentColor
         }
         if isPressed {
-            return Color.primary.opacity(0.14)
+            return Color.primary.opacity(0.16)
         }
-        return Color(nsColor: .controlBackgroundColor).opacity(isHovered ? 0.95 : 0.72)
-    }
-
-    private var borderStroke: Color {
-        if isSelected {
-            return accentColor.opacity(0.65)
-        }
-        return Color(nsColor: .separatorColor).opacity(isHovered ? 1.0 : 0.75)
+        return Color.primary.opacity(isHovered ? 0.12 : 0.07)
     }
 }
 
@@ -108,15 +102,10 @@ struct HeaderSectionView: View {
         HStack(spacing: 11) {
             Image(systemName: statusSymbol)
                 .font(.callout.weight(.semibold))
-                .foregroundStyle(statusColor)
+                .foregroundStyle(isActive ? .white : Color.primary.opacity(0.72))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: badgeSize, height: badgeSize)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: Circle())
-                .background(statusColor.opacity(0.16), in: Circle())
-                .overlay(
-                    Circle()
-                        .strokeBorder(statusColor.opacity(0.45), lineWidth: 1)
-                )
+                .background(isActive ? statusColor : Color.primary.opacity(0.08), in: Circle())
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -140,7 +129,7 @@ struct HeaderSectionView: View {
             Toggle("Activar Active Beacon", isOn: activeBinding)
                 .toggleStyle(.switch)
                 .labelsHidden()
-                .tint(.green)
+                .tint(BeaconPalette.activeGreen)
                 .controlSize(.regular)
                 .sensoryFeedback(.selection, trigger: isActive)
         }
@@ -158,7 +147,7 @@ struct AccessibilityBannerView: View {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(BeaconPalette.pausedOrange)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Permiso de Accesibilidad requerido")
@@ -182,11 +171,10 @@ struct AccessibilityBannerView: View {
             }
         }
         .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.8), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .surfaceCard(
-            cornerRadius: 10,
-            tint: Color.orange.opacity(0.16),
-            borderTint: Color.orange.opacity(0.45)
+            cornerRadius: 14,
+            tint: BeaconPalette.pausedOrange.opacity(0.16),
+            borderTint: BeaconPalette.pausedOrange.opacity(0.45)
         )
     }
 }
@@ -212,15 +200,13 @@ struct DurationSectionView: View {
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color(nsColor: .controlBackgroundColor).opacity(0.8), in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.8), lineWidth: 0.75)
-                        )
+                        .background(Color.primary.opacity(0.08), in: Capsule())
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
                 Spacer()
                 if isActive {
                     LiveDurationPillView(engine: engine, statusColor: statusColor)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
             }
 
@@ -246,6 +232,7 @@ struct DurationSectionView: View {
                     }
                 }
                 .padding(.top, 2)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -286,12 +273,8 @@ private struct QuickExtendButton: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(
-                    Color(nsColor: .controlBackgroundColor).opacity(isHovered ? 0.95 : 0.72),
+                    Color.primary.opacity(isHovered ? 0.12 : 0.07),
                     in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color(nsColor: .separatorColor).opacity(isHovered ? 1.0 : 0.75), lineWidth: 0.75)
                 )
         }
         .buttonStyle(.plain)
@@ -394,22 +377,17 @@ private struct LiveDurationPillView: View {
     ) -> some View {
         HStack(spacing: 4) {
             Image(systemName: systemImage)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(statusColor)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white)
                 .accessibilityHidden(true)
             Text(text)
-                .font(monospaced ? .caption.weight(.medium).monospacedDigit() : .caption.weight(.medium))
-                .foregroundStyle(.primary)
+                .font(monospaced ? .caption.weight(.semibold).monospacedDigit() : .caption.weight(.semibold))
+                .foregroundStyle(.white)
                 .contentTransition(.numericText(countsDown: countsDown))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.75), in: Capsule())
-        .background(statusColor.opacity(0.18), in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(statusColor.opacity(0.5), lineWidth: 0.75)
-        )
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3.5)
+        .background(statusColor, in: Capsule())
         .accessibilityElement(children: .combine)
     }
 }
@@ -425,7 +403,7 @@ private struct SessionProgressBarView: View {
                 .fill(Color(nsColor: .separatorColor).opacity(0.5))
                 .overlay(alignment: .leading) {
                     Capsule()
-                        .fill(statusColor.opacity(0.9))
+                        .fill(statusColor)
                         .scaleEffect(x: max(0.02, fraction), y: 1, anchor: .leading)
                         .animation(.smooth(duration: 0.35), value: fraction)
                 }
@@ -459,19 +437,11 @@ private struct TimerTileButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                if isSelected {
-                    Circle()
-                        .fill(accentColor)
-                        .frame(width: 5, height: 5)
-                        .accessibilityHidden(true)
-                }
-                Text(title)
-                    .font(.caption.weight(isSelected ? .semibold : .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
+            Text(title)
+                .font(.caption.weight(isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? .white : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
         .buttonStyle(TileButtonStyle(isSelected: isSelected, isHovered: isHovered, accentColor: accentColor))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -623,15 +593,36 @@ struct SettingsSectionView: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(mutedTextColor)
 
-            Picker("Modo de pulso", selection: pulseModeBinding) {
-                Label("Ratón ±1px", systemImage: "cursorarrow.motionlines")
-                    .tag(PulseMode.mouse)
-                Label("Tecla F18", systemImage: "keyboard")
-                    .tag(PulseMode.key)
+            HStack(spacing: 3) {
+                pulseModeSegment(mode: .mouse, systemImage: "cursorarrow.motionlines")
+                pulseModeSegment(mode: .key, systemImage: "keyboard")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            .padding(3)
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: engine.config.pulseMode)
         }
+    }
+
+    private func pulseModeSegment(mode: PulseMode, systemImage: String) -> some View {
+        let isSelected = engine.config.pulseMode == mode
+        let segmentShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return Button {
+            guard engine.config.pulseMode != mode else { return }
+            var updated = engine.config
+            updated.pulseMode = mode
+            engine.updateConfig(updated)
+        } label: {
+            Label(mode.displayName, systemImage: systemImage)
+                .font(.caption.weight(isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? .white : Color.primary.opacity(0.85))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .background(isSelected ? BeaconPalette.activeGreen : Color.clear, in: segmentShape)
+                .contentShape(segmentShape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .sensoryFeedback(.selection, trigger: isSelected)
     }
 
     private var rhythmSection: some View {
@@ -671,59 +662,76 @@ struct SettingsSectionView: View {
     }
 
     private var behaviorToggles: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Toggle("Abrir al iniciar sesión", isOn: launchAtLoginBinding)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.caption)
-                .foregroundStyle(.primary)
+        VStack(alignment: .leading, spacing: 8) {
+            settingsToggleRow("Abrir al iniciar sesión", isOn: launchAtLoginBinding)
 
             if let launchNotice {
                 Text(launchNotice)
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(BeaconPalette.pausedOrange)
             }
 
-            HStack {
-                Toggle("Solo si Teams está abierto", isOn: onlyTeamsBinding)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Text(engine.isTeamsRunning ? "Abierto" : "Cerrado")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(engine.isTeamsRunning ? .green : mutedTextColor)
-            }
+            settingsToggleRow(
+                "Solo si Teams está abierto",
+                statusBadge: (
+                    text: engine.isTeamsRunning ? "Abierto" : "Cerrado",
+                    isPositive: engine.isTeamsRunning
+                ),
+                isOn: onlyTeamsBinding
+            )
 
             if engine.batteryState != nil {
-                Toggle(
+                settingsToggleRow(
                     "Desactivar con batería baja (≤\(engine.config.lowBatteryThresholdPercent)%)",
                     isOn: lowBatteryBinding
                 )
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.caption)
-                .foregroundStyle(.primary)
             }
 
-            Toggle("Evitar reposo de pantalla", isOn: preventSleepBinding)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.caption)
-                .foregroundStyle(.primary)
+            settingsToggleRow("Evitar reposo de pantalla", isOn: preventSleepBinding)
 
-            Toggle("Pausar al bloquear pantalla", isOn: pauseOnLockBinding)
+            settingsToggleRow("Pausar al bloquear pantalla", isOn: pauseOnLockBinding)
+        }
+    }
+
+    private func settingsToggleRow(
+        _ title: String,
+        statusBadge: (text: String, isPositive: Bool)? = nil,
+        isOn: Binding<Bool>
+    ) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+
+                if let statusBadge {
+                    Text(statusBadge.text)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(statusBadge.isPositive ? .white : mutedTextColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            statusBadge.isPositive ? BeaconPalette.activeGreen : Color.primary.opacity(0.08),
+                            in: Capsule()
+                        )
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Toggle(title, isOn: isOn)
                 .toggleStyle(.switch)
+                .labelsHidden()
                 .controlSize(.mini)
-                .font(.caption)
-                .foregroundStyle(.primary)
+                .tint(BeaconPalette.activeGreen)
         }
     }
 
     private func rhythmPresetChip(_ title: String, minSec: Int, maxSec: Int) -> some View {
         let isSelected = engine.config.minIdleSeconds == minSec && engine.config.maxIdleSeconds == maxSec
-        let chipShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let chipShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return Button {
             var updated = engine.config
             updated.minIdleSeconds = minSec
@@ -732,20 +740,12 @@ struct SettingsSectionView: View {
         } label: {
             Text(title)
                 .font(.caption.weight(isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? .primary : Color.primary.opacity(0.85))
+                .foregroundStyle(isSelected ? .white : Color.primary.opacity(0.85))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 5)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.7), in: chipShape)
                 .background(
-                    isSelected ? Color.accentColor.opacity(0.22) : Color.clear,
+                    isSelected ? BeaconPalette.activeGreen : Color.primary.opacity(0.07),
                     in: chipShape
-                )
-                .overlay(
-                    chipShape
-                        .strokeBorder(
-                            isSelected ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor).opacity(0.75),
-                            lineWidth: isSelected ? 1 : 0.75
-                        )
                 )
         }
         .buttonStyle(.plain)
@@ -788,17 +788,6 @@ struct SettingsSectionView: View {
             set: { newVal in
                 var updated = engine.config
                 updated.disableOnLowBattery = newVal
-                engine.updateConfig(updated)
-            }
-        )
-    }
-
-    private var pulseModeBinding: Binding<PulseMode> {
-        Binding(
-            get: { engine.config.pulseMode },
-            set: { newMode in
-                var updated = engine.config
-                updated.pulseMode = newMode
                 engine.updateConfig(updated)
             }
         )
@@ -865,6 +854,24 @@ struct FooterSectionView: View {
         }
     }
 
+    private func batterySymbol(for state: BatteryState) -> String {
+        guard state.isOnBattery else {
+            return "battery.100percent.bolt"
+        }
+        switch state.percent {
+        case 88...:
+            return "battery.100percent"
+        case 63..<88:
+            return "battery.75percent"
+        case 38..<63:
+            return "battery.50percent"
+        case 13..<38:
+            return "battery.25percent"
+        default:
+            return "battery.0percent"
+        }
+    }
+
     var body: some View {
         HStack {
             HStack(spacing: 5) {
@@ -876,9 +883,22 @@ struct FooterSectionView: View {
                     .font(.caption)
                     .foregroundStyle(mutedTextColor)
                 if let batteryState {
-                    Text("· Bat. \(batteryState.percent)%")
-                        .font(.caption.monospacedDigit())
+                    Text("·")
+                        .font(.caption)
                         .foregroundStyle(mutedTextColor)
+                        .accessibilityHidden(true)
+                    HStack(spacing: 3) {
+                        Image(systemName: batterySymbol(for: batteryState))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(mutedTextColor)
+                            .contentTransition(.symbolEffect(.replace))
+                            .accessibilityHidden(true)
+                        Text("\(batteryState.percent)%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(mutedTextColor)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Batería \(batteryState.percent)%")
                 }
             }
             .accessibilityElement(children: .combine)
@@ -897,8 +917,8 @@ struct FooterSectionView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
-                    isQuitHovered ? Color(nsColor: .controlBackgroundColor).opacity(0.9) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    isQuitHovered ? Color.primary.opacity(0.10) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                 )
             }
             .buttonStyle(.plain)

@@ -589,6 +589,48 @@ struct BeaconCoreTests {
         #expect(!powerAssertion.isHeld)
     }
 
+    @Test("Engine reacts to power source changes when inactive and when active")
+    @MainActor
+    func engineReactsToPowerSourceChanged() {
+        let idleMonitor = MockIdleMonitor()
+        let powerAssertion = MockPowerAssertion()
+        let emitter = MockActivityEmitter()
+        let batteryMonitor = MockBatteryMonitor(BatteryState(percent: 100, isOnBattery: false))
+        let (store, tempDir) = makeTempConfigStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let engine = BeaconEngine(
+            idleMonitor: idleMonitor,
+            powerAssertion: powerAssertion,
+            activityEmitter: emitter,
+            batteryMonitor: batteryMonitor,
+            configStore: store,
+            observeScreenLockNotifications: false
+        )
+
+        var stateChangedCount = 0
+        engine.onStateChanged = {
+            stateChangedCount += 1
+        }
+
+        // Inactive: unplugging updates batteryState immediately and notifies
+        batteryMonitor.state = BatteryState(percent: 98, isOnBattery: true)
+        engine.handlePowerSourceChanged()
+        #expect(engine.batteryState == BatteryState(percent: 98, isOnBattery: true))
+        #expect(stateChangedCount == 1)
+
+        // Active with low battery auto-disable: dropping below threshold while unplugged deactivates immediately
+        batteryMonitor.state = BatteryState(percent: 50, isOnBattery: false)
+        engine.updateConfig(BeaconConfig(disableOnLowBattery: true, lowBatteryThresholdPercent: 20))
+        engine.activate()
+        #expect(engine.isActive)
+
+        batteryMonitor.state = BatteryState(percent: 15, isOnBattery: true)
+        engine.handlePowerSourceChanged()
+        #expect(!engine.isActive)
+        #expect(!powerAssertion.isHeld)
+    }
+
     @Test("Engine extends timed and indefinite sessions and tracks sessionElapsedSeconds")
     @MainActor
     func engineExtendAndSessionElapsed() throws {
