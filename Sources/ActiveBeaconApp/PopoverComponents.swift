@@ -538,82 +538,144 @@ private struct MetricCell: View {
     }
 }
 
-// MARK: - Settings Section
+// MARK: - Settings Entry & Window
 
-struct SettingsSectionView: View {
-    @Bindable var engine: BeaconEngine
-    @Binding var showSettings: Bool
+struct SettingsEntryButton: View {
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 6) {
+                Image(systemName: "gearshape")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(mutedTextColor)
+                    .accessibilityHidden(true)
+                Text("Ajustes…")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text("⌘,")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(mutedTextColor)
+                    .accessibilityHidden(true)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(mutedTextColor)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+        .surfaceCard()
+        .accessibilityHint("Abre la ventana de configuración")
+    }
+}
+
+struct SettingsWindowView: View {
+    let engine: BeaconEngine
 
     @State private var launchManager = LaunchAtLoginManager()
     @State private var launchAtLoginEnabled = false
     @State private var launchNotice: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                    showSettings.toggle()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "gearshape")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(mutedTextColor)
-                        .accessibilityHidden(true)
-                    Text("Ajustes")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(mutedTextColor)
-                        .rotationEffect(.degrees(showSettings ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(",", modifiers: .command)
-            .accessibilityHint("Muestra u oculta las opciones de configuración")
-
-            if showSettings {
-                VStack(alignment: .leading, spacing: 0) {
-                    Divider()
-                        .padding(.horizontal, 10)
-
-                    VStack(alignment: .leading, spacing: 11) {
-                        pulseModeSection
-                        rhythmSection
-                        endOfDayRow
-                        behaviorToggles
+        Form {
+            Section("Pulso") {
+                LabeledContent("Modo de pulso") {
+                    HStack(spacing: 3) {
+                        pulseModeSegment(mode: .mouse, systemImage: "cursorarrow.motionlines")
+                        pulseModeSegment(mode: .key, systemImage: "keyboard")
                     }
-                    .padding(10)
+                    .padding(3)
+                    .frame(width: 190)
+                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .animation(.spring(response: 0.24, dampingFraction: 0.85), value: engine.config.pulseMode)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Modo de pulso")
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-                .onAppear {
-                    launchAtLoginEnabled = launchManager.isEnabled
-                    launchNotice = launchManager.requiresApproval ? "Requiere aprobación en Ajustes > Ítems de inicio." : nil
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Ritmo de pulsos")
+                        Spacer()
+                        Text("\(engine.config.minIdleSeconds)s – \(engine.config.maxIdleSeconds)s")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(mutedTextColor)
+                    }
+
+                    HStack(spacing: 6) {
+                        rhythmPresetChip("Frecuente", minSec: 30, maxSec: 60)
+                        rhythmPresetChip("Normal", minSec: 60, maxSec: 150)
+                        rhythmPresetChip("Relajado", minSec: 120, maxSec: 210)
+                    }
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Ritmo de pulsos")
+            }
+
+            Section("Automatización") {
+                DatePicker(
+                    "Hora \"Hasta\"",
+                    selection: endOfDayDateBinding,
+                    displayedComponents: .hourAndMinute
+                )
+                .datePickerStyle(.stepperField)
+
+                Toggle(isOn: onlyTeamsBinding) {
+                    HStack(spacing: 6) {
+                        Text("Solo si Teams está abierto")
+                        Text(engine.isTeamsRunning ? "Abierto" : "Cerrado")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(engine.isTeamsRunning ? .white : mutedTextColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                engine.isTeamsRunning ? BeaconPalette.activeGreen : Color.primary.opacity(0.08),
+                                in: Capsule()
+                            )
+                    }
+                }
+
+                if engine.batteryState != nil {
+                    Toggle("Desactivar con batería baja", isOn: lowBatteryBinding)
+
+                    Stepper(value: lowBatteryThresholdBinding, in: 5...50, step: 5) {
+                        HStack {
+                            Text("Umbral de batería baja")
+                            Spacer()
+                            Text("\(engine.config.lowBatteryThresholdPercent)%")
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(mutedTextColor)
+                        }
+                    }
+                    .disabled(!engine.config.disableOnLowBattery)
+                }
+
+                Toggle("Evitar reposo de pantalla", isOn: preventSleepBinding)
+                Toggle("Pausar al bloquear pantalla", isOn: pauseOnLockBinding)
+            }
+
+            Section("Sistema") {
+                Toggle("Abrir al iniciar sesión", isOn: launchAtLoginBinding)
+
+                if let launchNotice {
+                    Text(launchNotice)
+                        .font(.caption)
+                        .foregroundStyle(BeaconPalette.pausedOrange)
                 }
             }
         }
-        .surfaceCard()
-    }
-
-    private var pulseModeSection: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Modo de pulso")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(mutedTextColor)
-
-            HStack(spacing: 3) {
-                pulseModeSegment(mode: .mouse, systemImage: "cursorarrow.motionlines")
-                pulseModeSegment(mode: .key, systemImage: "keyboard")
-            }
-            .padding(3)
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: engine.config.pulseMode)
+        .formStyle(.grouped)
+        .tint(BeaconPalette.activeGreen)
+        .frame(width: 440)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear {
+            engine.refreshStatus()
+            launchAtLoginEnabled = launchManager.isEnabled
+            launchNotice = launchManager.requiresApproval ? "Requiere aprobación en Ajustes > Ítems de inicio." : nil
         }
     }
 
@@ -637,110 +699,6 @@ struct SettingsSectionView: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: isSelected)
-    }
-
-    private var rhythmSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Ritmo de pulsos")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(mutedTextColor)
-                Spacer()
-                Text("\(engine.config.minIdleSeconds)s – \(engine.config.maxIdleSeconds)s")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(mutedTextColor)
-            }
-
-            HStack(spacing: 6) {
-                rhythmPresetChip("Frecuente", minSec: 30, maxSec: 60)
-                rhythmPresetChip("Normal", minSec: 60, maxSec: 150)
-                rhythmPresetChip("Relajado", minSec: 120, maxSec: 210)
-            }
-        }
-    }
-
-    private var endOfDayRow: some View {
-        HStack {
-            Text("Hora \"Hasta\"")
-                .font(.caption)
-                .foregroundStyle(.primary)
-            Spacer()
-            DatePicker(
-                "Hora de fin",
-                selection: endOfDayDateBinding,
-                displayedComponents: .hourAndMinute
-            )
-            .labelsHidden()
-            .datePickerStyle(.stepperField)
-        }
-    }
-
-    private var behaviorToggles: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            settingsToggleRow("Abrir al iniciar sesión", isOn: launchAtLoginBinding)
-
-            if let launchNotice {
-                Text(launchNotice)
-                    .font(.caption2)
-                    .foregroundStyle(BeaconPalette.pausedOrange)
-            }
-
-            settingsToggleRow(
-                "Solo si Teams está abierto",
-                statusBadge: (
-                    text: engine.isTeamsRunning ? "Abierto" : "Cerrado",
-                    isPositive: engine.isTeamsRunning
-                ),
-                isOn: onlyTeamsBinding
-            )
-
-            if engine.batteryState != nil {
-                settingsToggleRow(
-                    "Desactivar con batería baja (≤\(engine.config.lowBatteryThresholdPercent)%)",
-                    isOn: lowBatteryBinding
-                )
-            }
-
-            settingsToggleRow("Evitar reposo de pantalla", isOn: preventSleepBinding)
-
-            settingsToggleRow("Pausar al bloquear pantalla", isOn: pauseOnLockBinding)
-        }
-    }
-
-    private func settingsToggleRow(
-        _ title: String,
-        statusBadge: (text: String, isPositive: Bool)? = nil,
-        isOn: Binding<Bool>
-    ) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-
-                if let statusBadge {
-                    Text(statusBadge.text)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(statusBadge.isPositive ? .white : mutedTextColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            statusBadge.isPositive ? BeaconPalette.activeGreen : Color.primary.opacity(0.08),
-                            in: Capsule()
-                        )
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            Toggle(title, isOn: isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.mini)
-                .tint(BeaconPalette.activeGreen)
-        }
     }
 
     private func rhythmPresetChip(_ title: String, minSec: Int, maxSec: Int) -> some View {
@@ -802,6 +760,17 @@ struct SettingsSectionView: View {
             set: { newVal in
                 var updated = engine.config
                 updated.disableOnLowBattery = newVal
+                engine.updateConfig(updated)
+            }
+        )
+    }
+
+    private var lowBatteryThresholdBinding: Binding<Int> {
+        Binding(
+            get: { engine.config.lowBatteryThresholdPercent },
+            set: { newVal in
+                var updated = engine.config
+                updated.lowBatteryThresholdPercent = newVal
                 engine.updateConfig(updated)
             }
         )

@@ -74,9 +74,9 @@ make clean   # Limpia .build/ y dist/
 
 ### Desde la barra de menú
 
-- **Clic izquierdo** en el icono: abre el popover con el interruptor principal, duración/cuenta regresiva, `+15m` / `+30m`, métricas en vivo (`Inactivo`, `Pulsos`, `Sesión`) y ajustes.
+- **Clic izquierdo** en el icono: abre el popover con el interruptor principal, duración/cuenta regresiva, `+15m` / `+30m`, métricas en vivo (`Inactivo`, `Pulsos`, `Sesión`) y acceso a **Ajustes…**.
 - **Clic derecho** (u `⌥ + clic`): activa o desactiva al instante sin abrir el panel.
-- **Atajos con el popover abierto:** `⌘,` abre/cierra **Ajustes** y `⌘Q` cierra la app.
+- **Atajos:** `⌘,` abre o enfoca la ventana nativa de **Ajustes**, `⌘W` la cierra y `⌘Q` cierra la app.
 
 ### Desde la terminal (CLI)
 

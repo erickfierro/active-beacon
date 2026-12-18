@@ -58,6 +58,7 @@ private final class ClearHostingController<Content: View>: NSHostingController<C
 final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var panel: FloatingPopoverPanel?
+    private var settingsWindow: NSWindow?
     private var globalClickMonitor: Any?
     private var anchorTopY: CGFloat = 0
     private var anchorCenterX: CGFloat = 0
@@ -115,6 +116,7 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
             NSLog("ActiveBeacon: failed to start control socket server: %@", error.localizedDescription)
         }
 
+        setupMainMenu()
         setupStatusItem()
         setupPanel()
         updateStatusItem()
@@ -125,16 +127,112 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
         uiRefreshTimer?.invalidate()
         uiRefreshTimer = nil
         closePanel(fromOutside: false, animated: false)
+        settingsWindow?.close()
         engine?.deactivate()
         socketServer?.stop()
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === panel else { return }
         if let buttonFrame = statusItem?.button?.window?.frame,
            buttonFrame.contains(NSEvent.mouseLocation) {
             return
         }
-        closePanel(fromOutside: true)
+        Task { @MainActor [weak self] in
+            guard let self, self.isPopoverOpen else { return }
+            if NSApp.isActive,
+               let keyWindow = NSApp.keyWindow,
+               keyWindow === self.panel || keyWindow === self.settingsWindow {
+                return
+            }
+            if let settingsWindow = self.settingsWindow,
+               settingsWindow.isVisible,
+               settingsWindow.frame.contains(NSEvent.mouseLocation) {
+                return
+            }
+            self.closePanel(fromOutside: true)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === settingsWindow else { return }
+        if isPopoverOpen, NSApp.isActive {
+            panel?.makeKey()
+        }
+    }
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Active Beacon")
+        let settingsItem = NSMenuItem(
+            title: "Ajustes…",
+            action: #selector(openSettingsWindow),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        appMenu.addItem(
+            NSMenuItem(
+                title: "Salir de Active Beacon",
+                action: #selector(NSApplication.terminate(_:)),
+                keyEquivalent: "q"
+            )
+        )
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Ventana")
+        windowMenu.addItem(
+            NSMenuItem(
+                title: "Cerrar ventana",
+                action: #selector(NSWindow.performClose(_:)),
+                keyEquivalent: "w"
+            )
+        )
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func openSettingsWindow() {
+        guard let engine else { return }
+
+        engine.refreshStatus()
+
+        if let settingsWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            settingsWindow.makeKeyAndOrderFront(nil)
+            clearInitialFocus(in: settingsWindow)
+            return
+        }
+
+        let controller = NSHostingController(rootView: SettingsWindowView(engine: engine))
+        controller.sizingOptions = [.preferredContentSize]
+
+        let window = NSWindow(contentViewController: controller)
+        window.title = "Ajustes"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.toolbarStyle = .preference
+        window.delegate = self
+        window.center()
+
+        settingsWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        clearInitialFocus(in: window)
+    }
+
+    private func clearInitialFocus(in window: NSWindow) {
+        window.makeFirstResponder(nil)
+        Task { @MainActor [weak window] in
+            window?.makeFirstResponder(nil)
+        }
     }
 
     private func setupStatusItem() {
@@ -175,6 +273,9 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
         let controller = ClearHostingController(
             rootView: PopoverView(
                 engine: engine,
+                onOpenSettings: { [weak self] in
+                    self?.openSettingsWindow()
+                },
                 onQuit: {
                     NSApp.terminate(nil)
                 },
@@ -214,6 +315,11 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
                 guard let self else { return }
                 if let buttonFrame = self.statusItem?.button?.window?.frame,
                    buttonFrame.contains(NSEvent.mouseLocation) {
+                    return
+                }
+                if let settingsWindow = self.settingsWindow,
+                   settingsWindow.isVisible,
+                   settingsWindow.frame.contains(NSEvent.mouseLocation) {
                     return
                 }
                 self.closePanel(fromOutside: true)

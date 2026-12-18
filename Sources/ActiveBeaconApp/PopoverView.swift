@@ -36,11 +36,10 @@ struct PopoverView: View {
         panelWidth + shadowInsets.leading + shadowInsets.trailing
     }
 
-    @Bindable var engine: BeaconEngine
+    let engine: BeaconEngine
+    let onOpenSettings: () -> Void
     let onQuit: () -> Void
     var onContentHeightChange: ((CGFloat) -> Void)? = nil
-
-    @State private var showSettings = false
 
     var body: some View {
         let panelShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -84,7 +83,7 @@ struct PopoverView: View {
 
             TelemetryStripView(engine: engine)
 
-            SettingsSectionView(engine: engine, showSettings: $showSettings)
+            SettingsEntryButton(onOpen: onOpenSettings)
 
             FooterSectionView(
                 pulseMode: engine.config.pulseMode,
@@ -98,7 +97,6 @@ struct PopoverView: View {
         .modifier(PanelSurfaceModifier(shape: panelShape))
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: engine.isActive)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: engine.accessibilityGranted)
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: showSettings)
         .padding(Self.shadowInsets)
         .background {
             GeometryReader { proxy in
