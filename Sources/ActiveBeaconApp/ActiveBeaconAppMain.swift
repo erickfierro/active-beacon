@@ -39,17 +39,24 @@ private final class FloatingPopoverPanel: NSPanel {
 }
 
 @MainActor
+private let clearLayerBackgroundColor = NSColor.clear.cgColor
+
+@MainActor
 private final class ClearHostingController<Content: View>: NSHostingController<Content> {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.clear.cgColor
+        view.layer?.backgroundColor = clearLayerBackgroundColor
     }
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.clear.cgColor
+        if !view.wantsLayer {
+            view.wantsLayer = true
+        }
+        if view.layer?.backgroundColor != clearLayerBackgroundColor {
+            view.layer?.backgroundColor = clearLayerBackgroundColor
+        }
     }
 }
 

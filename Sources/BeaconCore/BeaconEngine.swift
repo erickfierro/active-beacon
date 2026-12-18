@@ -20,6 +20,7 @@ public final class BeaconEngine {
     public private(set) var nextTargetIdleSeconds: Double?
     public private(set) var pulseCount: Int = 0
     public private(set) var lastPulseAt: Date?
+    public private(set) var lastTickDate: Date
     public private(set) var accessibilityGranted: Bool
 
     public var isPausedForScreenLock: Bool {
@@ -142,6 +143,7 @@ public final class BeaconEngine {
         self.currentIdleSeconds = idleMonitor.secondsSinceLastInput()
         self.isTeamsRunning = teamsMonitor.isTeamsRunning()
         self.batteryState = batteryMonitor.currentBatteryState()
+        self.lastTickDate = now()
         self.hasSystemObservers = observeScreenLockNotifications
 
         if observeScreenLockNotifications {
@@ -274,6 +276,9 @@ public final class BeaconEngine {
         syncIdleSeconds()
         syncTeamsStatus()
         syncBatteryStatus()
+        if isActive {
+            lastTickDate = now()
+        }
     }
 
     public func refreshAccessibilityStatus() {
@@ -328,6 +333,7 @@ public final class BeaconEngine {
 
     public func activate(forSeconds: Int? = nil, until: Date? = nil, preset: DurationPreset? = nil) {
         let currentDate = now()
+        lastTickDate = currentDate
         if let forSeconds, forSeconds > 0 {
             expiresAt = currentDate.addingTimeInterval(TimeInterval(forSeconds))
             totalDurationSeconds = forSeconds
@@ -365,6 +371,7 @@ public final class BeaconEngine {
         }
 
         let currentDate = now()
+        lastTickDate = currentDate
         if !isActive {
             activate(forSeconds: seconds, preset: .custom)
             return
@@ -464,6 +471,7 @@ public final class BeaconEngine {
     public func tick() async {
         let currentDate = now()
         guard isActive else { return }
+        lastTickDate = currentDate
 
         if !accessibilityGranted {
             syncAccessibilityStatus()

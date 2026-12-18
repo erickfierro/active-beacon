@@ -356,19 +356,13 @@ private struct LiveDurationPillView: View {
     let statusColor: Color
 
     var body: some View {
-        if engine.expiresAt != nil {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                if let remaining = engine.remainingSeconds(at: context.date) {
-                    pillContent(
-                        text: "Restante: \(DurationParser.formatRemaining(remaining))",
-                        systemImage: "timer",
-                        monospaced: true,
-                        countsDown: true
-                    )
-                } else {
-                    indefinitePill
-                }
-            }
+        if engine.expiresAt != nil,
+           let remaining = engine.remainingSeconds(at: engine.lastTickDate) {
+            pillContent(
+                text: "Restante: \(DurationParser.formatRemaining(remaining))",
+                systemImage: "timer",
+                monospaced: true
+            )
         } else {
             indefinitePill
         }
@@ -378,16 +372,14 @@ private struct LiveDurationPillView: View {
         pillContent(
             text: "Sin límite",
             systemImage: "infinity",
-            monospaced: false,
-            countsDown: false
+            monospaced: false
         )
     }
 
     private func pillContent(
         text: String,
         systemImage: String,
-        monospaced: Bool,
-        countsDown: Bool
+        monospaced: Bool
     ) -> some View {
         HStack(spacing: 4) {
             Image(systemName: systemImage)
@@ -397,7 +389,6 @@ private struct LiveDurationPillView: View {
             Text(text)
                 .font(monospaced ? .caption.weight(.semibold).monospacedDigit() : .caption.weight(.semibold))
                 .foregroundStyle(.white)
-                .contentTransition(.numericText(countsDown: countsDown))
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 3.5)
@@ -413,9 +404,7 @@ private struct SessionProgressBarView: View {
 
     var body: some View {
         if isActive, engine.expiresAt != nil {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                activeProgressBar(fraction: timedProgressFraction(at: context.date))
-            }
+            activeProgressBar(fraction: timedProgressFraction(at: engine.lastTickDate))
         } else if isActive {
             activeProgressBar(fraction: idleProgressFraction)
         } else {
@@ -433,9 +422,7 @@ private struct SessionProgressBarView: View {
                 Capsule()
                     .fill(statusColor)
                     .scaleEffect(x: max(0.02, fraction), y: 1, anchor: .leading)
-                    .animation(.smooth(duration: 0.35), value: fraction)
             }
-            .compositingGroup()
             .clipShape(Capsule())
             .frame(height: 3)
             .accessibilityHidden(true)
@@ -497,7 +484,12 @@ struct TelemetryStripView: View {
 
             verticalDivider
 
-            MetricCell(value: pulseValue, label: "Pulsos", accessibilityTitle: "Pulsos enviados")
+            MetricCell(
+                value: pulseValue,
+                label: "Pulsos",
+                accessibilityTitle: "Pulsos enviados",
+                animateNumericChanges: true
+            )
 
             verticalDivider
 
@@ -520,11 +512,9 @@ private struct SessionElapsedCell: View {
 
     var body: some View {
         if engine.isActive {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let elapsedText = engine.sessionElapsedSeconds(at: context.date)
-                    .map { DurationParser.formatCompactRemaining($0) } ?? "0s"
-                MetricCell(value: elapsedText, label: "Sesión", accessibilityTitle: "Tiempo de sesión activa")
-            }
+            let elapsedText = engine.sessionElapsedSeconds(at: engine.lastTickDate)
+                .map { DurationParser.formatCompactRemaining($0) } ?? "0s"
+            MetricCell(value: elapsedText, label: "Sesión", accessibilityTitle: "Tiempo de sesión activa")
         } else {
             MetricCell(value: "—", label: "Sesión", accessibilityTitle: "Tiempo de sesión activa")
         }
@@ -535,15 +525,11 @@ private struct MetricCell: View {
     let value: String
     let label: String
     let accessibilityTitle: String
+    var animateNumericChanges: Bool = false
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(value)
-                .font(.callout.weight(.semibold))
-                .fontDesign(.rounded)
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .contentTransition(.numericText())
+            metricValueText
             Text(label)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(mutedTextColor)
@@ -552,6 +538,21 @@ private struct MetricCell: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityTitle)
         .accessibilityValue(value)
+    }
+
+    @ViewBuilder
+    private var metricValueText: some View {
+        let baseText = Text(value)
+            .font(.callout.weight(.semibold))
+            .fontDesign(.rounded)
+            .monospacedDigit()
+            .foregroundStyle(.primary)
+
+        if animateNumericChanges {
+            baseText.contentTransition(.numericText())
+        } else {
+            baseText
+        }
     }
 }
 
