@@ -6,6 +6,7 @@ private let mutedTextColor = Color.primary.opacity(0.76)
 
 enum BeaconPalette {
     static let activeGreen = Color(red: 0.188, green: 0.800, blue: 0.349)
+    static let activeGreenNS = NSColor(srgbRed: 0.188, green: 0.800, blue: 0.349, alpha: 1.0)
     static let pausedOrange = Color(red: 1.0, green: 0.624, blue: 0.039)
 }
 
@@ -80,8 +81,8 @@ struct HeaderSectionView: View {
 
     private var statusSymbol: String {
         if isPaused { return "pause.fill" }
-        if isActive { return "bolt.fill" }
-        return "dot.radiowaves.left.and.right"
+        if isActive { return "cup.and.saucer.fill" }
+        return "cup.and.saucer"
     }
 
     private var statusLabel: String {

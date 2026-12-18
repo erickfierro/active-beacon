@@ -382,15 +382,15 @@ final class ActiveBeaconAppDelegate: NSObject, NSApplicationDelegate, NSWindowDe
             paletteColors = [.white, .systemOrange]
             isTemplate = false
         } else if engine.isActive {
-            symbolName = "bolt.circle.fill"
+            symbolName = "cup.and.saucer.fill"
             tooltip = "Active Beacon: Activo (manteniendo Teams disponible)"
-            paletteColors = [.white, .systemGreen]
+            paletteColors = [BeaconPalette.activeGreenNS, BeaconPalette.activeGreenNS]
             isTemplate = false
             if let remaining = engine.remainingSeconds(), remaining > 0 {
                 title = " " + DurationParser.formatCompactRemaining(remaining)
             }
         } else {
-            symbolName = "dot.radiowaves.left.and.right"
+            symbolName = "cup.and.saucer"
             tooltip = "Active Beacon: Inactivo (clic para abrir, clic derecho para activar)"
             paletteColors = nil
             isTemplate = true
